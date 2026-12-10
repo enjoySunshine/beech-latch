@@ -525,6 +525,21 @@ class Tensor(Mixin):
       else: t.grad.assign(t.grad + g.to(t.grad.device))
     return self
 
+  # ***** 平织（pair fold）*****
+
+  def pair_fold(self) -> Tensor:
+    """
+    平织：把长度为偶数的一维纱线按相邻两格配对折叠。
+
+    设输入 x = (x_0, x_1, ..., x_{2m-1})，输出保持一维、长度不变，布局为 concat(s, d)：
+      和线 s_k = (x_{2k} + x_{2k+1}) / sqrt(2)
+      差线 d_k = (x_{2k} - x_{2k+1}) / sqrt(2),  k = 0..m-1
+    这是正交的二点 Haar 变换，所有格的平方和保持不变。
+    """
+    u, v = self[0::2], self[1::2]
+    scale = 1.0 / (2.0 ** 0.5)
+    return ((u + v) * scale).cat((u - v) * scale)
+
   # ***** movement ops *****
 
   def _mop(self, op:Ops, arg) -> Tensor: return self._apply_uop(self.uop._mop(op, arg))

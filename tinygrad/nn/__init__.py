@@ -410,3 +410,31 @@ class LSTMCell:
     i, f, g, o = i.sigmoid(), f.sigmoid(), g.tanh(), o.sigmoid()
     new_c = f * hc[1] + i * g
     return o * new_c.tanh(), new_c
+
+class TwillFold:
+  """
+  斜织：在平织（二点 Haar 折叠）的 (s, d) 折叠空间里，再做一次 15 度正交帧的循环混合。
+
+  对长度为 2m 的一维输入先取平织对：
+    s_k = (x_{2k} + x_{2k+1}) / sqrt(2),  d_k = (x_{2k} - x_{2k+1}) / sqrt(2)
+  令 s_n、d_n 为循环左移一位（末格绕回首格），以
+    E = cos^2(15) = (2+sqrt(3))/4,  K = sin^2(15) = (2-sqrt(3))/4
+  做块循环的正交投影：
+    outS_k = E*s_k + K*s_nk - d_k/4 + d_nk/4
+    outD_k = -s_k/4 + s_nk/4 + K*d_k + E*d_nk
+  输出布局与平织一致，为 concat(outS, outD)，整体保持正交且长度不变。
+  """
+  def __init__(self):
+    self.E = (2.0 + math.sqrt(3.0)) / 4.0   # cos^2(15°)
+    self.K = (2.0 - math.sqrt(3.0)) / 4.0   # sin^2(15°), E + K = 1
+
+  def __call__(self, x:Tensor) -> Tensor:
+    u, v = x[0::2], x[1::2]
+    scale = 1.0 / math.sqrt(2.0)
+    s, d = (u + v) * scale, (u - v) * scale
+    # 循环左移一位：末格绕回首格（m=1 时移位退化为自身）
+    sn = s[1:].cat(s[:1]) if s.shape[0] > 1 else s
+    dn = d[1:].cat(d[:1]) if d.shape[0] > 1 else d
+    out_s = self.E * s + self.K * sn - 0.25 * d + 0.25 * dn
+    out_d = -0.25 * s + 0.25 * sn + self.K * d + self.E * dn
+    return out_s.cat(out_d)
